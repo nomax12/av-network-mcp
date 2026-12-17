@@ -1,0 +1,66 @@
+# av-network-mcp — Roadmap
+
+Companion to [`Q-SYS-MCP`](https://github.com/nomax12/Q-SYS-MCP). See [`docs/MIGRATION.md`](./docs/MIGRATION.md) for how this repo was split out. Ship **one PR per item**, following [`AGENTS.md`](./AGENTS.md).
+
+---
+
+### Phase N0 — Safety foundations *(do first; required before using write tools on a real network)*
+- [ ] **N0.1 Write gate & dry-run defaults:**
+  - `AVNET_READ_ONLY` and `AVNET_ALLOW_WRITES` (writes off by default).
+  - Every write defaults to `dryRun: true`.
+  - Bulk Dante removal requires `allChannels: true`.
+  - Carried over from Q-SYS-MCP PR #7 review items 1a–1c.
+- [ ] **N0.2 Audit log:**
+  - Append-only JSONL (`AVNET_AUDIT_LOG_PATH`), in the same entry shape as Q-SYS-MCP's `WriteAuditEntry`, with previous state captured for rollback.
+  - Add an `avnet_get_audit_log` tool.
+- [ ] **N0.3 Transport & auth:**
+  - Add Streamable HTTP **with** a mandatory Bearer token when the host is not loopback, plus a `Host`/`Origin` allowlist.
+  - Mirrors Q-SYS-MCP 5.2; needed for the Docker deployment on the NETGEAR Align Controller (GB406).
+- [ ] **N0.4 Input & path safety:**
+  - Reject argv values that start with `-`.
+  - Sandbox Dante preset files to `AVNET_DANTE_PRESETS_DIR` with realpath and `.xml` checks.
+  - Reuse Q-SYS-MCP's `src/security/` helpers once they exist (its item 5.3).
+- [ ] **N0.5 Human confirmation:** MCP elicitation (with a `confirm: true` fallback) for bulk route changes, preset loads and any switch configuration write.
+
+### Phase N1 — Read-only discovery & diagnostics
+- [ ] **N1.1 NETGEAR AV switch inventory (read-only), M4250/M4350 first:**
+  - **First, verify** the available management interfaces against NETGEAR documentation and the actual firmware on site: REST API, SNMP, CLI over SSH, and the Engage controller. Document the findings in `docs/netgear-api.md` before building on any of them.
+  - Then expose:
+    - model, firmware and uptime;
+    - the VLAN list;
+    - per-port link, speed and errors (CRC, link flaps);
+    - LLDP neighbours (the port-to-device map);
+    - per-port PoE draw against class and budget.
+- [ ] **N1.2 Multicast & IGMP health:**
+  - Per VLAN: is IGMP snooping on, is there exactly one querier, how is unregistered multicast handled (flood vs. drop), and what is in the multicast group table.
+  - Cross-check against the Dante and AES67 flows that are actually multicast.
+- [ ] **N1.3 PTP & QoS checks:**
+  - Switch PTP mode (boundary/transparent clock) and the current PTP leader (via `netaudio clock` + switch view).
+  - Check that DSCP/QoS queue mapping matches the Dante and Q-SYS recommendations (PTP events vs. audio vs. best effort).
+  - Check that the expected NETGEAR AV profiles (Q-SYS / Dante / AES67) are applied to the right ports.
+- [ ] **N1.4 Unified AV topology scan (`avnet_discover`):**
+  - Run these concurrently: Dante mDNS (`_netaudio-arc/dbc/cmc._udp`), AES67 SAP (`239.255.255.255:9875`), PTP, camera WS-Discovery (`239.255.255.250:3702`) and mDNS (`224.0.0.251:5353`), plus switch LLDP.
+  - Return one device list, with the switch port for each device.
+  - Q-SYS-MCP merges this with its own QDP results to feed `qsys_generate_setup_guide`. (Moved from Q-SYS-MCP PR #5 and item 5.15.)
+- [ ] **N1.5 Cross-layer diagnosis (`avnet_diagnose`):**
+  - Combine `dante_diagnose` with the switch checks to produce root causes such as:
+    - "Dante multicast flow on VLAN 50, but no IGMP querier";
+    - "NV-32-H port at its PoE limit";
+    - "PTP leader flapping between two devices";
+    - "CRC errors on the uplink".
+  - Each finding includes its remediation.
+
+### Phase N2 — Controlled remediation *(only after N0 is complete)*
+- [ ] **N2.1 Switch remediation with dry-run, confirmation and audit:**
+  - Port PoE power-cycle (the classic NV-32-H or touch-panel recovery).
+  - Enable an IGMP querier on a VLAN.
+  - Apply or re-apply a NETGEAR AV profile to a port.
+  - Every change must be previewable, confirmed and audited, and must capture the previous configuration.
+- [ ] **N2.2 Golden network baseline & drift:**
+  - Capture the switch configuration (VLANs, IGMP, PTP, QoS, PoE settings) and the Dante routes as one "golden" baseline per site.
+  - Diff it on demand or on a schedule (pairs with Q-SYS-MCP 5.7 design drift).
+- [ ] **N2.3 Mock switch + netaudio fixtures:** a fake switch and recorded `netaudio` output, so CI can test diagnosis without hardware.
+
+### Phase N3 — Deployment
+- [ ] **N3.1 Docker image:** a combined `docker-compose` with Q-SYS-MCP for the NETGEAR GB406 or another Linux host, using `network_mode: host` for mDNS/SAP/QDP multicast. Verify GB406 third-party container support first.
+- [ ] **N3.2 Release pipeline:** versioning, CHANGELOG, npm and GHCR publishing (mirrors Q-SYS-MCP 5.13).
