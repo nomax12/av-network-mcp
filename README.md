@@ -11,6 +11,8 @@ It is the companion to [`nomax12/Q-SYS-MCP`](https://github.com/nomax12/Q-SYS-MC
 
 Agents connect to **both** servers and correlate across them. For example, a PoE budget limit on a switch port explains an NV-32-H that Q-SYS reports as `Missing`, and a VLAN without an IGMP querier explains Dante multicast flows that drop after a few minutes.
 
+**Support gateway:** for helpdesk and support-portal use, [`nomax12/qsys-support-gateway`](https://github.com/nomax12/qsys-support-gateway) sits in front of this server and Q-SYS-MCP. It maps each ticket's organization to its site, enforces permission tiers and approvals, and audits every call. A support agent talks only to the gateway. This server serves the gateway's read-only network checks and runs on site with writes off.
+
 > **Where did this come from?** The Dante tools were moved here from Q-SYS-MCP PR #7. See [`docs/MIGRATION.md`](./docs/MIGRATION.md) for what moved, what stayed, and the review items that still need fixing.
 
 ## Status
