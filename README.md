@@ -63,3 +63,18 @@ Transport is **stdio only** for now. A Streamable HTTP transport will be added t
 ## Contributing
 
 This repo is worked on by multiple agents (Claude in Claude Code, Gemini in Antigravity). Follow [`AGENTS.md`](./AGENTS.md): branch from `main`, open a PR, have a **different** agent review it with an `AGENT-REVIEW: APPROVED (<sha>)` sign-off, then squash-merge.
+
+## Q-SYS agentic suite
+
+Four repos that together give AI agents the tools to build, manage and support a Q-SYS environment. They share the GitHub topic [`qsys-agentic-suite`](https://github.com/topics/qsys-agentic-suite).
+
+| Repo | What it does |
+|---|---|
+| [`Q-SYS-MCP`](https://github.com/nomax12/Q-SYS-MCP) | MCP server for Q-SYS Cores: monitoring, diagnosis, safe remediation with rollback, and `.qplug` plugin authoring |
+| [`av-network-mcp`](https://github.com/nomax12/av-network-mcp) | MCP server for the AV network: Dante, AES67/PTP, multicast/IGMP and NETGEAR AV switches |
+| [`qsys-support-gateway`](https://github.com/nomax12/qsys-support-gateway) | Multi-tenant gateway for agentic helpdesk support (Freshservice first): sign-in, tenant mapping, permission tiers, approvals and audit |
+| [`Q-SYS-Plugins`](https://github.com/nomax12/Q-SYS-Plugins) | Q-SYS Designer `.qplug` plugins for third-party devices, and the planned gateway connector plugin |
+
+## License
+
+[MIT](./LICENSE) © 2026 Noah Maxwell
