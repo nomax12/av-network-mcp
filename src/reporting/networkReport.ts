@@ -53,7 +53,9 @@ export function buildNetworkReport(expected: ExpectedDevice[], pings: Map<string
     });
     matches.forEach((m) => claimed.add(m));
     const ping = pings.get(d.ip);
-    const answered = (ping?.received ?? 0) > 0;
+    // A different MAC at this address means another unit is answering the pings.
+    const swapped = observed.some((o) => o.ip === d.ip && macKey(o.mac) && macKey(d.mac) && macKey(o.mac) !== macKey(d.mac));
+    const answered = !swapped && (ping?.received ?? 0) > 0;
     const seenBy = [...(answered ? ["ping"] : []), ...new Set(matches.map((m) => m.source))];
     const moved = matches.find((m) => m.ip && m.ip !== d.ip);
     const status = seenBy.length > 0 ? ("online" as const) : ("missing" as const);
@@ -66,7 +68,7 @@ export function buildNetworkReport(expected: ExpectedDevice[], pings: Map<string
         message: `${d.name} is at ${moved.ip} (seen by ${moved.source}), but the plan has ${d.ip}.`,
         remediation: "Check its DHCP reservation and MAC, whether it has a static address, and which VLAN its port is in.",
       });
-    } else if (status === "online" && ping && !answered) {
+    } else if (status === "online" && ping && !answered && !swapped) {
       findings.push({
         severity: "info",
         category: "ping_blocked",

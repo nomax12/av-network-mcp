@@ -37,6 +37,21 @@ describe("generateSwitchConfig", () => {
     expect(() => generateSwitchConfig(plan, { uplinkPorts: { "Rack-SW": [1] } })).toThrow(/is an uplink/);
     expect(() => generateSwitchConfig(plan, { coreSwitch: "Nope" })).toThrow(/not a switch/);
   });
+  it("rejects bad DHCP pools and leaves out an empty excluded range", () => {
+    const pool = (start: string, end: string, gateway = "10.10.30.254") => {
+      const vlans = plan.vlans.map((v) => (v.id === 30 ? { ...v, gateway, dhcpPool: { start, end } } : v));
+      return generateSwitchConfig({ ...plan, vlans }).switches[0]!.commands;
+    };
+    const full = pool("10.10.30.1", "10.10.30.253");
+    expect(full).not.toContain("excluded-address 10.10.30.1 ");
+    expect(full).toContain("excluded-address 10.10.30.254 10.10.30.254");
+    expect(() => pool("10.10.30.0", "10.10.30.9")).toThrow(/invalid DHCP pool/);
+    expect(() => pool("10.10.30.9", "10.10.30.2")).toThrow(/invalid DHCP pool/);
+    expect(() => pool("10.10.20.2", "10.10.30.9")).toThrow(/invalid DHCP pool/);
+    expect(() => pool("10.10.30.2", "10.10.30.9", "10.10.30.5")).toThrow(/gateway/);
+    const strayed = plan.dhcpReservations.map((r) => ({ ...r, ip: "10.10.20.7" }));
+    expect(() => generateSwitchConfig({ ...plan, dhcpReservations: strayed })).toThrow(/not a usable address/);
+  });
   it("accepts a plan over MCP, and refuses names that could inject commands", async () => {
     const client = new Client({ name: "test", version: "0" });
     const [a, b] = InMemoryTransport.createLinkedPair();
@@ -46,6 +61,7 @@ describe("generateSwitchConfig", () => {
     expect(await call(plan)).toBe(true);
     const bad = { ...plan, devices: plan.devices.map((d) => ({ ...d, name: `${d.name}\nreload` })) };
     expect(await call(bad)).toBe(false);
+    expect(await call({ ...plan, devices: plan.devices.map((d) => ({ ...d, name: `-${d.name}` })) })).toBe(false);
     await client.close();
   });
 });

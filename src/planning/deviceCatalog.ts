@@ -25,8 +25,8 @@ interface Rule extends Classification {
 const RULES: Rule[] = [
   { match: /\bM4[23]\d0-\d+/i, kind: "switch", vlan: "management", poe: false },
   { match: /\bcore[\s-]*(nano|\d+[a-z]*|x\d+)\b/i, kind: "qsys_core", vlan: "qsys", poe: false },
-  { match: /\b(TSC-\d|NC-\d|QIO-|NM-T1|NL-(C|P|SB)\d)/i, kind: "qsys_peripheral", vlan: "qsys", poe: true },
-  { match: /\b(NV-\d|CX-Q)/i, kind: "qsys_peripheral", vlan: "qsys", poe: false },
+  { match: /\b(TSC-\d|NC-\d|NV-\d|QIO-|NM-T1|NL-(C|P|SB)\d)/i, kind: "qsys_peripheral", vlan: "qsys", poe: true },
+  { match: /\bCX-Q/i, kind: "qsys_peripheral", vlan: "qsys", poe: false },
   { match: /\b(ATND\d+|MXA\d+|MXN\d+)/i, kind: "dante_device", vlan: "dante", poe: true },
   { match: /\bdante\b/i, kind: "dante_device", vlan: "dante", poe: false },
   { match: /\b(NDI|SDVoE|NVX|AV[\s-]over[\s-]IP)\b/i, kind: "video_device", vlan: "video", poe: false },

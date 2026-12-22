@@ -50,14 +50,19 @@ export function parsePing(ip: string, output: string): PingResult {
   };
 }
 
+/** ping prints no statistics when this host has no route to the address. That is a result, not a failure. */
+const NO_ROUTE = /network is (unreachable|down)|no route to host|host is (down|unreachable)/i;
+
 /** Pings each address, a few at a time so the probe itself does not add noticeable load. */
 export async function pingAll(ips: string[], count: number, runner: CommandRunner = runPing, concurrency = 16): Promise<Map<string, PingResult>> {
   const queue = [...new Set(ips)];
   const results = new Map<string, PingResult>();
   const worker = async (): Promise<void> => {
     for (let ip = queue.shift(); ip !== undefined; ip = queue.shift()) {
-      const { stdout, stderr } = await runner("ping", pingArgs(ip, count), count * 1200 + 5000);
-      results.set(ip, parsePing(ip, stdout || stderr));
+      const { stdout, stderr, exitCode } = await runner("ping", pingArgs(ip, count), count * 1200 + 5000);
+      const output = `${stdout}\n${stderr}`;
+      const noRoute = exitCode !== 0 && NO_ROUTE.test(output) && !/packets transmitted|Sent = \d/.test(output);
+      results.set(ip, noRoute ? { ip, sent: count, received: 0, lossPercent: 100 } : parsePing(ip, output));
     }
   };
   await Promise.all(Array.from({ length: Math.min(concurrency, queue.length) }, worker));

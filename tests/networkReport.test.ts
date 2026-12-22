@@ -3,7 +3,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { describe, expect, it } from "vitest";
 import { NetaudioClient } from "../src/dante/netaudioClient.js";
 import { buildNetworkReport } from "../src/reporting/networkReport.js";
-import { parsePing, pingArgs, type PingResult } from "../src/reporting/pingProbe.js";
+import { parsePing, pingAll, pingArgs, type PingResult } from "../src/reporting/pingProbe.js";
 import { createAvNetworkMcpServer } from "../src/server.js";
 
 const linux = (sent: number, received: number) =>
@@ -19,6 +19,13 @@ describe("pingProbe", () => {
     expect(parsePing("x", "4 packets transmitted, 0 packets received, 100.0% packet loss")).toMatchObject({ lossPercent: 100 });
     const win = "Reply from 10.0.0.1: Destination host unreachable.\nPackets: Sent = 1, Received = 1, Lost = 0 (0% loss)";
     expect(parsePing("x", win).received).toBe(0);
+  });
+  it("counts an address with no route as unreachable instead of failing the whole scan", async () => {
+    const noRoute = async () => ({ stdout: "PING 10.10.20.5\n", stderr: "ping: connect: Network is unreachable", exitCode: 2 });
+    const result = await pingAll(["10.10.20.5"], 4, noRoute);
+    expect(result.get("10.10.20.5")).toEqual({ ip: "10.10.20.5", sent: 4, received: 0, lossPercent: 100 });
+    const broken = async () => ({ stdout: "", stderr: "ping: invalid option", exitCode: 2 });
+    await expect(pingAll(["10.10.20.5"], 4, broken)).rejects.toThrow(/Could not read ping/);
   });
   it("only accepts IPv4 addresses as arguments", () => {
     expect(() => pingArgs("-f", 1)).toThrow(/not an IPv4/);
@@ -48,7 +55,8 @@ describe("buildNetworkReport", () => {
     const moved = buildNetworkReport([dev(1, { mac })], up, [{ source: "Dante", name: "X", ip: "10.10.20.9", mac: "000413aabb01" }]);
     expect(moved.findings[0]!.category).toBe("wrong_address");
     const swapped = buildNetworkReport([dev(1, { mac })], up, [{ source: "Dante", name: "X", ip: "10.10.30.1", mac: "000413aabb02" }]);
-    expect(swapped.findings[0]).toMatchObject({ category: "unexpected", severity: "warning" });
+    expect(swapped.findings.map((f) => f.category)).toEqual(["missing", "unexpected"]);
+    expect(swapped.devices[0]!.status).toBe("missing");
   });
   it("does not call a device missing when it only ignores ping", () => {
     const r = buildNetworkReport([dev(1)], pings({ "10.10.30.1": 0 }), [{ source: "Q-SYS", name: "d1", ip: "10.10.30.1" }]);

@@ -33,6 +33,31 @@ export function interfaceName(model: string, port: number): string {
   throw new Error(`Switch commands are only available for M4250 and M4350 models, not "${model}".`);
 }
 
+const subnetOf = (ip: string): string => ip.replace(/\.\d+$/, "");
+const hostOf = (ip: string): number => Number(ip.split(".")[3]);
+
+/** The plan comes back from the caller, so check the addresses that the commands are built from. */
+function checkAddresses(plan: ConfigPlan): void {
+  for (const v of plan.vlans) {
+    const net = subnetOf(v.gateway);
+    const { start, end } = v.dhcpPool;
+    const [first, last, gateway] = [hostOf(start), hostOf(end), hostOf(v.gateway)];
+    if (subnetOf(start) !== net || subnetOf(end) !== net || first < 1 || last > 254 || first > last) {
+      throw new Error(`VLAN ${v.id} has an invalid DHCP pool: ${start} to ${end}. It must run from low to high inside ${net}.1-254.`);
+    }
+    if (gateway < 1 || gateway > 254 || (gateway >= first && gateway <= last)) {
+      throw new Error(`VLAN ${v.id} gateway ${v.gateway} must be a usable address outside its DHCP pool.`);
+    }
+  }
+  for (const r of plan.dhcpReservations) {
+    const vlan = plan.vlans.find((v) => v.id === r.vlanId);
+    if (!vlan) throw new Error(`The reservation for ${r.device} is on VLAN ${r.vlanId}, which is not in the plan.`);
+    if (subnetOf(r.ip) !== subnetOf(vlan.gateway) || hostOf(r.ip) < 1 || hostOf(r.ip) > 254 || r.ip === vlan.gateway) {
+      throw new Error(`The reservation for ${r.device} (${r.ip}) is not a usable address on VLAN ${r.vlanId}.`);
+    }
+  }
+}
+
 const dottedMac = (mac: string): string => mac.replace(/:/g, "").toLowerCase().match(/.{4}/g)!.join(".");
 
 export function generateSwitchConfig(plan: ConfigPlan, options: SwitchConfigOptions = {}): SwitchConfigResult {
@@ -43,6 +68,7 @@ export function generateSwitchConfig(plan: ConfigPlan, options: SwitchConfigOpti
   for (const name of Object.keys(options.uplinkPorts ?? {})) {
     if (!switches.some((s) => s.name === name)) throw new Error(`uplinkPorts names "${name}", which is not a switch in this plan.`);
   }
+  checkAddresses(plan);
   const dhcp = options.dhcpServer ?? true;
   if (dhcp && plan.dhcpReservations.length + plan.vlans.length > MAX_POOLS) {
     throw new Error(`This needs more than ${MAX_POOLS} DHCP pools, the reported limit for one switch. Set dhcpServer to false and use another DHCP server.`);
@@ -101,10 +127,10 @@ function commandsFor(sw: PlannedDevice, isCore: boolean, dhcp: boolean, plan: Co
     out.push("ip routing");
     for (const v of plan.vlans) out.push(`interface vlan ${v.id}`, "routing", `ip address ${v.gateway} 255.255.255.0`, "exit");
     for (const v of plan.vlans) {
-      const net = v.gateway.replace(/\.\d+$/, "");
-      const [start, end] = [v.dhcpPool.start, v.dhcpPool.end].map((ip) => Number(ip.split(".")[3]));
-      out.push(`ip dhcp excluded-address ${net}.1 ${net}.${start! - 1}`);
-      if (end! < 254) out.push(`ip dhcp excluded-address ${net}.${end! + 1} ${net}.254`);
+      const net = subnetOf(v.gateway);
+      const [start, end] = [hostOf(v.dhcpPool.start), hostOf(v.dhcpPool.end)];
+      if (start > 1) out.push(`ip dhcp excluded-address ${net}.1 ${net}.${start - 1}`);
+      if (end < 254) out.push(`ip dhcp excluded-address ${net}.${end + 1} ${net}.254`);
       out.push(`ip dhcp pool VLAN${v.id}`, `network ${net}.0 255.255.255.0`, `default-router ${v.gateway}`, "exit");
     }
     if (plan.dhcpReservations.length > 0) {
@@ -112,8 +138,7 @@ function commandsFor(sw: PlannedDevice, isCore: boolean, dhcp: boolean, plan: Co
       out.push("ip dhcp ignore-client-identifier");
     }
     plan.dhcpReservations.forEach((r, i) => {
-      const vlan = plan.vlans.find((v) => v.id === r.vlanId);
-      if (!vlan) throw new Error(`The reservation for ${r.device} is on VLAN ${r.vlanId}, which is not in the plan.`);
+      const vlan = plan.vlans.find((v) => v.id === r.vlanId)!;
       out.push(
         `ip dhcp pool RES${i + 1}`,
         `client-name ${r.device}`,

@@ -19,7 +19,7 @@ const vlanId = z.number().int().min(2).max(254).optional();
 const ipv4 = z.string().ip({ version: "v4" });
 
 // These values end up in switch commands, so nothing that could start a new line or command is allowed.
-const deviceName = z.string().regex(/^[A-Za-z0-9-]{1,48}$/);
+const deviceName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,47}$/);
 const vlanNumber = z.number().int().min(2).max(254);
 const portNumber = z.number().int().min(1).max(96);
 
