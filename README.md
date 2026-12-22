@@ -17,15 +17,27 @@ Agents connect to **both** servers and correlate across them. For example, a PoE
 
 ## Status
 
-Early (`0.1.0`). Only the Dante tools exist so far. **Read [`ROADMAP.md`](./ROADMAP.md) before using the write tools.** The P0 safety items (write gate, audit log, path sandboxing, argv validation) are not done yet.
+Early (`0.1.0`). The Dante tools, the network planner and the network report exist so far. Nothing here sends configuration to a switch yet. **Read [`ROADMAP.md`](./ROADMAP.md) before using the write tools.** The P0 safety items (write gate, audit log, path sandboxing, argv validation) are not done yet.
 
 ## Tools
 
 | Category | Tools |
 |---|---|
+| **Network planning** | `avnet_plan_network` (offline): a parts list becomes VLANs, subnets, addresses, DHCP reservations and switch port assignments |
+| **NETGEAR config** | `avnet_generate_switch_config` (offline): turns a plan into M4250/M4350 commands to review, and a DHCP reservation CSV for the Engage controller. See [`docs/netgear-config.md`](./docs/netgear-config.md) |
+| **Network reporting** | `avnet_network_report` (read-only): missing devices, packet loss, wrong addresses, unexpected devices, and faults shared by a switch or VLAN |
 | **Dante (`netaudio`)** | `dante_list_devices`, `dante_list_channels`, `dante_list_subscriptions`, `dante_diagnose` (read-only) · `dante_set_subscription`, `dante_rename_device`, `dante_preset`, `dante_self_heal` (**write**) |
 
 Prompt: **`troubleshoot_dante_network`**, an end-to-end Dante + Q-SYS crosspoint troubleshooting playbook. It calls Q-SYS-MCP tools (`qsys_get_system_health`, `qsys_set_component`) when both servers are connected.
+
+### From parts list to network check
+
+1. Give `avnet_plan_network` a CSV parts list. It needs a Model or Part Number column; Quantity, Manufacturer, Description, Room, MAC and IP are used when present. For a PDF or drawing, the agent reads the document and passes the devices it finds.
+2. Review `needsReview` (lines it did not recognise), `warnings` and `assumptions`. A DHCP reservation needs the device's MAC, so devices without one are listed in `awaitingMac`.
+3. Pass the plan to `avnet_generate_switch_config`, then review the commands and try them on a bench switch. Nothing is sent to a switch.
+4. After installation, pass the plan's `devices` to `avnet_network_report`, with Q-SYS-MCP's discovery results as `qsysDevices`.
+
+The report needs `ping` on the host and a route to each AV VLAN.
 
 ## Requirements
 

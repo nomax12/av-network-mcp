@@ -45,6 +45,9 @@ Companion to [`Q-SYS-MCP`](https://github.com/nomax12/Q-SYS-MCP). See [`docs/MIG
   - Run these concurrently: Dante mDNS (`_netaudio-arc/dbc/cmc._udp`), AES67 SAP (`239.255.255.255:9875`), PTP, camera WS-Discovery (`239.255.255.250:3702`) and mDNS (`224.0.0.251:5353`), plus switch LLDP.
   - Return one device list, with the switch port for each device.
   - Q-SYS-MCP merges this with its own QDP results to feed `qsys_generate_setup_guide`. (Moved from Q-SYS-MCP PR #5 and item 5.15.)
+- [x] **N1.6 Network plan from a parts list (`avnet_plan_network`):** VLANs, addresses, DHCP reservations and port assignments. Offline and deterministic; unrecognised lines are reported, not guessed.
+- [x] **N1.7 Network report (`avnet_network_report`):** missing devices, packet loss, wrong addresses, unexpected devices and shared faults, from ping, Dante and Q-SYS discovery.
+  - Next, once N1.1 can read switches: per-port CRC errors and link flaps, and the port each device is really on (LLDP and MAC table).
 - [ ] **N1.5 Cross-layer diagnosis (`avnet_diagnose`):**
   - Combine `dante_diagnose` with the switch checks to produce root causes such as:
     - "Dante multicast flow on VLAN 50, but no IGMP querier";
@@ -60,6 +63,8 @@ Companion to [`Q-SYS-MCP`](https://github.com/nomax12/Q-SYS-MCP). See [`docs/MIG
   - Apply or re-apply a NETGEAR AV profile to a port.
   - Every change must be previewable, confirmed and audited, and must capture the previous configuration.
   - Through the support gateway these are Tier 3 (a person approves every time) until a site's allowlist promotes one, such as a PoE power-cycle on a named port, to Tier 2 (gateway G3).
+- [x] **N2.4 Generate NETGEAR configuration from a plan (`avnet_generate_switch_config`):** VLAN, port, IGMP and DHCP reservation commands for review, plus an Engage reservation CSV. Not yet tried on hardware.
+- [ ] **N2.5 Send a generated configuration to a switch:** needs N0.1, N0.2, N0.5 and a bench test of N2.4 first.
 - [ ] **N2.2 Golden network baseline & drift:** **(gateway G2.2)**
   - Capture the switch configuration (VLANs, IGMP, PTP, QoS, PoE settings) and the Dante routes as one "golden" baseline per site.
   - Diff it on demand or on a schedule (pairs with Q-SYS-MCP 5.7 design drift).
