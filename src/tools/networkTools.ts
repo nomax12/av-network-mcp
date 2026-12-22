@@ -1,11 +1,14 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { CommandRunner, NetaudioClient } from "../dante/netaudioClient.js";
+import { loadSwitchLogins, withSwitch } from "../netgear/sshReader.js";
+import { pastedRunner, takeSnapshot, type SwitchSnapshot } from "../netgear/switchSnapshot.js";
 import { generateSwitchConfig } from "../netgear/switchConfig.js";
 import { planNetwork } from "../planning/networkPlan.js";
 import { parsePartsList } from "../planning/partsList.js";
 import { buildNetworkReport, type ObservedDevice } from "../reporting/networkReport.js";
 import { pingAll } from "../reporting/pingProbe.js";
+import { analyseSwitches } from "../reporting/switchFindings.js";
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false };
 
@@ -22,6 +25,32 @@ const ipv4 = z.string().ip({ version: "v4" });
 const deviceName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,47}$/);
 const vlanNumber = z.number().int().min(2).max(254);
 const portNumber = z.number().int().min(1).max(96);
+
+const switchOutputs = z
+  .array(z.object({ switchName: deviceName, text: z.string().max(2_000_000) }))
+  .max(50)
+  .optional()
+  .describe(
+    "Console output pasted from switches this server cannot reach, prompt lines included. Useful commands: show version, show port all, show mac-addr-table, show lldp remote-device all, show poe, show poe port info all, show igmpsnooping querier, and show interface 0/N for each port in use."
+  );
+const sampleSeconds = z.number().int().min(0).max(60).default(10).describe("Seconds between two readings of the error counters, to show which errors are happening now. 0 reads them once.");
+
+/** Reads several switches at once. One that fails becomes a note, so the others still report. */
+async function readSwitches(names: string[], pasted: Array<{ switchName: string; text: string }>, seconds: number): Promise<{ snapshots: SwitchSnapshot[]; notes: string[] }> {
+  const logins = names.length > 0 ? loadSwitchLogins() : [];
+  const chosen = names.map((name) => {
+    const login = logins.find((l) => l.name.toLowerCase() === name.toLowerCase());
+    if (!login) throw new Error(`"${name}" is not in AVNET_SWITCHES_CONFIG. Configured switches: ${logins.map((l) => l.name).join(", ") || "none"}.`);
+    return login;
+  });
+  const results = await Promise.allSettled([
+    ...chosen.map((login) => withSwitch(login, (show) => takeSnapshot(login.name, show, { sampleSeconds: seconds }))),
+    ...pasted.map(async (p) => takeSnapshot(p.switchName, pastedRunner(p.text))),
+  ]);
+  const snapshots = results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+  const failed = results.flatMap((r) => (r.status === "rejected" ? [`Switch not read. ${(r.reason as Error).message}`] : []));
+  return { snapshots, notes: [...failed, ...snapshots.flatMap((s) => s.notes)] };
+}
 
 export function registerNetworkTools(server: McpServer, netaudio: NetaudioClient, pingRunner?: CommandRunner): void {
   server.tool(
@@ -123,8 +152,31 @@ export function registerNetworkTools(server: McpServer, netaudio: NetaudioClient
   );
 
   server.tool(
+    "avnet_read_switch",
+    "Read a NETGEAR M4250/M4350 switch: port links and speeds, error counters, the MAC address on each port, LLDP neighbours, PoE and the IGMP querier version. Reads live over SSH, or from pasted console output. It can only send show commands, so it changes nothing.",
+    {
+      switches: z.array(z.string()).max(50).optional().describe("Names of switches in AVNET_SWITCHES_CONFIG."),
+      switchOutputs,
+      sampleSeconds,
+    },
+    READ_ONLY,
+    async ({ switches = [], switchOutputs: pasted = [], sampleSeconds: seconds }) => {
+      try {
+        if (switches.length + pasted.length === 0) {
+          throw new Error(`Name a switch, or paste its output. Configured switches: ${loadSwitchLogins().map((l) => l.name).join(", ") || "none"}.`);
+        }
+        const { snapshots, notes } = await readSwitches(switches, pasted, seconds);
+        if (snapshots.length === 0) throw new Error(notes.join(" "));
+        return json({ switches: snapshots, findings: analyseSwitches([], snapshots).findings, notes });
+      } catch (err) {
+        return failure(err);
+      }
+    }
+  );
+
+  server.tool(
     "avnet_network_report",
-    "Compare the devices that should be on the AV network with what is there: missing devices, packet loss, wrong addresses, unexpected devices, and faults shared by a whole switch or VLAN. Pings each device and checks Dante discovery. Pass Q-SYS-MCP's discovery results as qsysDevices to include Q-SYS. Read-only.",
+    "Compare the devices that should be on the AV network with what is there: missing devices, packet loss, wrong addresses, unexpected devices, and faults shared by a whole switch or VLAN. Pings each device and checks Dante discovery. Pass Q-SYS-MCP's discovery results as qsysDevices to include Q-SYS. Name NETGEAR switches to add cable errors, link drops, PoE faults, and devices on the wrong port or VLAN; discoveredMacs then lists MAC addresses found for devices that had none. Show the user those before using them in reservations. Read-only.",
     {
       expected: z
         .array(
@@ -146,14 +198,18 @@ export function registerNetworkTools(server: McpServer, netaudio: NetaudioClient
         .describe("Devices found by Q-SYS-MCP's network discovery."),
       includeDante: z.boolean().default(true),
       pingCount: z.number().int().min(1).max(100).default(20).describe("Pings per device. More pings find smaller losses."),
+      switches: z.array(z.string()).max(50).optional().describe("Switches in AVNET_SWITCHES_CONFIG to read. Use the same names as the plan."),
+      switchOutputs,
+      sampleSeconds,
     },
     READ_ONLY,
-    async ({ expected, qsysDevices, includeDante, pingCount }) => {
+    async ({ expected, qsysDevices, includeDante, pingCount, switches = [], switchOutputs: pasted = [], sampleSeconds: seconds }) => {
       try {
         const notes: string[] = [];
         const observed: ObservedDevice[] = (qsysDevices ?? []).map((d) => ({ source: "Q-SYS", ...d }));
-        const [pings] = await Promise.all([
+        const [pings, read] = await Promise.all([
           pingAll(expected.map((d) => d.ip), pingCount, pingRunner),
+          readSwitches(switches, pasted, seconds),
           includeDante
             ? netaudio.listDevices().then(
                 (found) => {
@@ -165,7 +221,9 @@ export function registerNetworkTools(server: McpServer, netaudio: NetaudioClient
               )
             : undefined,
         ]);
-        return json({ ...buildNetworkReport(expected, pings, observed), notes });
+        const analysis = analyseSwitches(expected, read.snapshots);
+        const report = buildNetworkReport(expected, pings, [...observed, ...analysis.observed], analysis);
+        return json({ ...report, discoveredMacs: analysis.discoveredMacs, notes: [...notes, ...read.notes] });
       } catch (err) {
         return failure(err);
       }

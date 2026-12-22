@@ -19,7 +19,7 @@ export interface ObservedDevice {
 
 export interface NetworkFinding {
   severity: "critical" | "warning" | "info";
-  category: "scanner" | "shared_fault" | "missing" | "packet_loss" | "wrong_address" | "ping_blocked" | "latency" | "unexpected";
+  category: "scanner" | "shared_fault" | "missing" | "packet_loss" | "wrong_address" | "ping_blocked" | "latency" | "unexpected" | "wrong_port" | "wrong_vlan" | "port_errors" | "congestion" | "link_flaps" | "half_duplex" | "poe" | "igmp";
   devices: string[];
   message: string;
   remediation: string;
@@ -40,8 +40,13 @@ const macKey = (mac?: string): string | undefined => mac?.replace(/[^0-9a-f]/gi,
 const where = (d: ExpectedDevice): string => (d.switchName && d.port ? ` (${d.switchName} port ${d.port})` : "");
 
 /** Compares what should be on the network with what answered. */
-export function buildNetworkReport(expected: ExpectedDevice[], pings: Map<string, PingResult>, observed: ObservedDevice[] = []): NetworkReport {
-  const findings: NetworkFinding[] = [];
+export function buildNetworkReport(
+  expected: ExpectedDevice[],
+  pings: Map<string, PingResult>,
+  observed: ObservedDevice[] = [],
+  switches: { findings?: NetworkFinding[]; portHint?: (device: ExpectedDevice) => string | undefined } = {}
+): NetworkReport {
+  const findings: NetworkFinding[] = [...(switches.findings ?? [])];
   const claimed = new Set<ObservedDevice>();
 
   const devices = expected.map((d) => {
@@ -138,7 +143,7 @@ export function buildNetworkReport(expected: ExpectedDevice[], pings: Map<string
         severity: "critical",
         category: "missing",
         devices: [d.name],
-        message: `${d.name}${where(d)} was not found at ${d.ip}.`,
+        message: [`${d.name}${where(d)} was not found at ${d.ip}.`, switches.portHint?.(d)].filter(Boolean).join(" "),
         remediation: "Check its power (or PoE on the port), the link light and cable, then the port's VLAN and the DHCP reservation.",
       });
     }
