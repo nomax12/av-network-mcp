@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { CommandRunner, NetaudioClient } from "../dante/netaudioClient.js";
+import { generateSwitchConfig } from "../netgear/switchConfig.js";
 import { planNetwork } from "../planning/networkPlan.js";
 import { parsePartsList } from "../planning/partsList.js";
 import { buildNetworkReport, type ObservedDevice } from "../reporting/networkReport.js";
@@ -16,6 +17,11 @@ const failure = (err: unknown) => ({
 
 const vlanId = z.number().int().min(2).max(254).optional();
 const ipv4 = z.string().ip({ version: "v4" });
+
+// These values end up in switch commands, so nothing that could start a new line or command is allowed.
+const deviceName = z.string().regex(/^[A-Za-z0-9-]{1,48}$/);
+const vlanNumber = z.number().int().min(2).max(254);
+const portNumber = z.number().int().min(1).max(96);
 
 export function registerNetworkTools(server: McpServer, netaudio: NetaudioClient, pingRunner?: CommandRunner): void {
   server.tool(
@@ -57,6 +63,59 @@ export function registerNetworkTools(server: McpServer, netaudio: NetaudioClient
         const items = [...parsed.items, ...(devices ?? [])];
         if (items.length === 0) throw new Error("Give a parts list in partsListText, or devices.");
         return json({ ...planNetwork(items, options), skippedRows: parsed.skippedRows });
+      } catch (err) {
+        return failure(err);
+      }
+    }
+  );
+
+  server.tool(
+    "avnet_generate_switch_config",
+    "Turn a plan from avnet_plan_network into NETGEAR M4250/M4350 commands (VLANs, access ports, uplinks, IGMP, DHCP server and reservations) and a DHCP reservation CSV for the NETGEAR Engage controller. It only writes text: it never contacts a switch. Always show the user the notes, and have a person review the commands before anyone enters them.",
+    {
+      plan: z
+        .object({
+          vlans: z
+            .array(
+              z.object({
+                id: vlanNumber,
+                role: z.enum(["management", "dante", "qsys", "control", "video"]),
+                name: deviceName,
+                subnet: z.string().regex(/^[\d.]+\/24$/),
+                gateway: ipv4,
+                dhcpPool: z.object({ start: ipv4, end: ipv4 }),
+                igmpSnooping: z.boolean(),
+                igmpQuerier: z.boolean(),
+              })
+            )
+            .min(1),
+          devices: z
+            .array(
+              z.object({
+                name: deviceName,
+                model: z.string().max(100),
+                kind: z.enum(["switch", "qsys_core", "qsys_peripheral", "dante_device", "video_device", "control_device"]),
+                vlanId: vlanNumber,
+                ip: ipv4,
+                poe: z.boolean(),
+                switchName: deviceName.optional(),
+                port: portNumber.optional(),
+              })
+            )
+            .max(1000),
+          dhcpReservations: z.array(
+            z.object({ device: deviceName, mac: z.string().regex(/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/i), ip: ipv4, vlanId: vlanNumber })
+          ),
+        })
+        .describe("The result of avnet_plan_network."),
+      coreSwitch: deviceName.optional().describe("Name of the switch that serves DHCP and sends IGMP queries (default: the first one)."),
+      dhcpServer: z.boolean().optional().describe("False when the site already has a DHCP server and gateway for these VLANs. Ask the user if unsure (default true)."),
+      uplinkPorts: z.record(z.array(portNumber).max(16)).optional().describe("Ports that link switches together, by switch name."),
+    },
+    READ_ONLY,
+    async ({ plan, ...options }) => {
+      try {
+        return json(generateSwitchConfig(plan, options));
       } catch (err) {
         return failure(err);
       }

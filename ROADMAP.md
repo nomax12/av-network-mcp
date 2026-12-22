@@ -63,7 +63,8 @@ Companion to [`Q-SYS-MCP`](https://github.com/nomax12/Q-SYS-MCP). See [`docs/MIG
   - Apply or re-apply a NETGEAR AV profile to a port.
   - Every change must be previewable, confirmed and audited, and must capture the previous configuration.
   - Through the support gateway these are Tier 3 (a person approves every time) until a site's allowlist promotes one, such as a PoE power-cycle on a named port, to Tier 2 (gateway G3).
-- [ ] **N2.4 Apply a network plan to NETGEAR switches:** generate the VLAN, port, IGMP and DHCP reservation commands from an N1.6 plan, checked against NETGEAR's CLI manual. Generating them for review comes first; sending them to a switch needs N0.1, N0.2 and N0.5.
+- [x] **N2.4 Generate NETGEAR configuration from a plan (`avnet_generate_switch_config`):** VLAN, port, IGMP and DHCP reservation commands for review, plus an Engage reservation CSV. Not yet tried on hardware.
+- [ ] **N2.5 Send a generated configuration to a switch:** needs N0.1, N0.2, N0.5 and a bench test of N2.4 first.
 - [ ] **N2.2 Golden network baseline & drift:** **(gateway G2.2)**
   - Capture the switch configuration (VLANs, IGMP, PTP, QoS, PoE settings) and the Dante routes as one "golden" baseline per site.
   - Diff it on demand or on a schedule (pairs with Q-SYS-MCP 5.7 design drift).
