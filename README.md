@@ -25,7 +25,8 @@ Early (`0.1.0`). The Dante tools, the network planner and the network report exi
 |---|---|
 | **Network planning** | `avnet_plan_network` (offline): a parts list becomes VLANs, subnets, addresses, DHCP reservations and switch port assignments |
 | **NETGEAR config** | `avnet_generate_switch_config` (offline): turns a plan into M4250/M4350 commands to review, and a DHCP reservation CSV for the Engage controller. See [`docs/netgear-config.md`](./docs/netgear-config.md) |
-| **Network reporting** | `avnet_network_report` (read-only): missing devices, packet loss, wrong addresses, unexpected devices, and faults shared by a switch or VLAN |
+| **Network reporting** | `avnet_network_report` (read-only): missing devices, packet loss, wrong addresses, unexpected devices, and faults shared by a switch or VLAN. With NETGEAR switches it adds cable errors, link drops, PoE faults, and devices on the wrong port or VLAN |
+| **NETGEAR switches** | `avnet_read_switch` (read-only): ports, error counters, the MAC on each port, LLDP, PoE and IGMP querier version, live over SSH or from pasted console output |
 | **Dante (`netaudio`)** | `dante_list_devices`, `dante_list_channels`, `dante_list_subscriptions`, `dante_diagnose` (read-only) · `dante_set_subscription`, `dante_rename_device`, `dante_preset`, `dante_self_heal` (**write**) |
 
 Prompt: **`troubleshoot_dante_network`**, an end-to-end Dante + Q-SYS crosspoint troubleshooting playbook. It calls Q-SYS-MCP tools (`qsys_get_system_health`, `qsys_set_component`) when both servers are connected.
@@ -50,6 +51,7 @@ The report needs `ping` on the host and a route to each AV VLAN.
 | `NETAUDIO_BIN` | Path to the `netaudio` binary (default `netaudio`) |
 | `NETAUDIO_INTERFACE` | Dante interface name(s) or IPv4(s), comma-separated |
 | `NETAUDIO_SERVER` | Remote netaudio daemon URL |
+| `AVNET_SWITCHES_CONFIG` | Path to the JSON file that lists NETGEAR switches to read over SSH. See [`docs/netgear-reading.md`](./docs/netgear-reading.md) |
 
 ## Quick start
 

@@ -34,6 +34,8 @@ Companion to [`Q-SYS-MCP`](https://github.com/nomax12/Q-SYS-MCP). See [`docs/MIG
     - per-port link, speed and errors (CRC, link flaps);
     - LLDP neighbours (the port-to-device map);
     - per-port PoE draw against class and budget.
+  - **Done over SSH and from pasted output (`avnet_read_switch`):** model, firmware, port links and speeds, error counters, link flaps, MAC table, LLDP neighbours, PoE and the IGMP querier version.
+  - **Left:** check against real firmware, then add uptime and the VLAN list. NETGEAR gives its REST API documentation out on request; SSH does not need it.
 - [ ] **N1.2 Multicast & IGMP health:**
   - Per VLAN: is IGMP snooping on, is there exactly one querier, how is unregistered multicast handled (flood vs. drop), and what is in the multicast group table.
   - Cross-check against the Dante and AES67 flows that are actually multicast.
@@ -47,7 +49,7 @@ Companion to [`Q-SYS-MCP`](https://github.com/nomax12/Q-SYS-MCP). See [`docs/MIG
   - Q-SYS-MCP merges this with its own QDP results to feed `qsys_generate_setup_guide`. (Moved from Q-SYS-MCP PR #5 and item 5.15.)
 - [x] **N1.6 Network plan from a parts list (`avnet_plan_network`):** VLANs, addresses, DHCP reservations and port assignments. Offline and deterministic; unrecognised lines are reported, not guessed.
 - [x] **N1.7 Network report (`avnet_network_report`):** missing devices, packet loss, wrong addresses, unexpected devices and shared faults, from ping, Dante and Q-SYS discovery.
-  - Next, once N1.1 can read switches: per-port CRC errors and link flaps, and the port each device is really on (LLDP and MAC table).
+  - With NETGEAR switches it also reports port errors, link flaps, PoE faults, wrong ports and wrong VLANs, and finds the MAC addresses that DHCP reservations need.
 - [ ] **N1.5 Cross-layer diagnosis (`avnet_diagnose`):**
   - Combine `dante_diagnose` with the switch checks to produce root causes such as:
     - "Dante multicast flow on VLAN 50, but no IGMP querier";
