@@ -48,6 +48,8 @@ const fingerprint = (key: Buffer): string => `SHA256:${createHash("sha256").upda
 function readPassword(variable: string): string {
   const value = process.env[variable];
   if (!value) throw new Error(`The environment variable ${variable} is not set.`);
+  // It is typed into the console, where a line break would end the password and start a command.
+  if (/[\x00-\x1f\x7f]/.test(value)) throw new Error(`The environment variable ${variable} contains a line break or control character.`);
   return value;
 }
 
@@ -157,6 +159,9 @@ class Session {
     if (PASSWORD.test((await this.until(PASSWORD, PROMPT))[0])) {
       this.buffer = "";
       this.channel.write(`${password}\n`);
+      if (PASSWORD.test((await this.until(PASSWORD, PROMPT))[0])) {
+        throw new Error("The switch refused the enable password. Check enablePasswordEnv.");
+      }
     }
     return this.waitForPrompt();
   }

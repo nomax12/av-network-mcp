@@ -79,6 +79,24 @@ describe("analyseSwitches", () => {
     expect(placed([core, edge])).toEqual([]);
     expect(placed([core])).toEqual([]);
   });
+  it("prefers the planned port, then LLDP, when an edge switch has a single device", async () => {
+    const entry = { vlanId: 30, mac: CORE_MAC, port: 1 };
+    const edge = { ...(await snap()), switchName: "Edge-SW", macTable: [entry], lldp: [] };
+    const core = { ...edge, switchName: "Core-SW", macTable: [{ ...entry, port: 10 }], lldp: [{ port: 10, chassisId: "x", systemName: "Edge-SW" }] };
+    const wrong = (port: number) =>
+      analyseSwitches([{ ...device("Core", port, { mac: CORE_MAC }), switchName: "Edge-SW" }], [core, edge]).findings.filter((f) => f.category === "wrong_port");
+    expect(wrong(1)).toEqual([]);
+    expect(wrong(7)[0]!.message).toMatch(/plugged into Edge-SW port 1,/);
+  });
+  it("matches MACs in any format", async () => {
+    const s = await snap();
+    for (const mac of ["0004.13aa.bb01", "00-04-13-aa-bb-01"]) {
+      const r = analyseSwitches([device("Core", 5, { mac }), device("New", 1)], [s]);
+      expect(r.observed.map((o) => o.name)).toEqual(["Core"]);
+      expect(r.findings.some((f) => f.category === "wrong_port")).toBe(true);
+      expect(r.discoveredMacs).toEqual([]);
+    }
+  });
   it("tells errors that are happening now from old ones", async () => {
     let reads = 0;
     const s = await takeSnapshot("Rack-SW", async (c) => (c === "show interface 0/2" ? counters(reads++ ? 57 : 7) : (console_[c] ?? "")), {
@@ -96,6 +114,7 @@ describe("SSH", () => {
   const { private: hostKey, public: publicKey } = ssh2.utils.generateKeyPairSync("ed25519");
   const hostKeySha256 = `SHA256:${createHash("sha256").update(Buffer.from(publicKey.split(" ")[1]!, "base64")).digest("base64").replace(/=+$/, "")}`;
   const received: string[] = [];
+  let enablePassword: string | undefined;
   let login: SwitchLogin;
 
   // Behaves like the switch console: echo, a `>` prompt until enable, and pages that wait for a key.
@@ -110,6 +129,7 @@ describe("SSH", () => {
         let mode = ">";
         let pages: string[] = [];
         let line = "";
+        let askingPassword = false;
         const prompt = () => ch.write(`\r\n(Rack-SW) ${mode}`);
         const page = () => {
           ch.write(pages.shift()!.replace(/\n/g, "\r\n"));
@@ -126,9 +146,21 @@ describe("SSH", () => {
             else {
               const command = line;
               line = "";
+              if (askingPassword) {
+                askingPassword = command !== enablePassword;
+                if (askingPassword) ch.write("\r\nPassword:");
+                else {
+                  mode = "#";
+                  prompt();
+                }
+                continue;
+              }
               received.push(command);
               ch.write(`${command}\r\n`);
-              if (command === "enable") {
+              if (command === "enable" && enablePassword) {
+                askingPassword = true;
+                ch.write("Password:");
+              } else if (command === "enable") {
                 mode = "#";
                 prompt();
               } else {
@@ -172,6 +204,25 @@ describe("SSH", () => {
     vi.stubEnv("TEST_BAD_PW", "nope");
     await expect(withSwitch({ ...login, passwordEnv: "TEST_BAD_PW" }, async () => 1)).rejects.toThrow(/authentication/i);
     await expect(withSwitch({ ...login, passwordEnv: "TEST_UNSET" }, async () => 1)).rejects.toThrow(/TEST_UNSET is not set/);
+  });
+
+  it("sends the enable password, and fails quickly when it is wrong", async () => {
+    enablePassword = "en";
+    vi.stubEnv("TEST_ENABLE", "en");
+    vi.stubEnv("TEST_BAD_PW", "nope");
+    try {
+      expect(await withSwitch({ ...login, enablePasswordEnv: "TEST_ENABLE" }, (show) => show("show version"))).toMatch(/M4250/);
+      const started = Date.now();
+      await expect(withSwitch({ ...login, enablePasswordEnv: "TEST_BAD_PW" }, async () => 1)).rejects.toThrow(/refused the enable password/);
+      expect(Date.now() - started).toBeLessThan(5000);
+    } finally {
+      enablePassword = undefined;
+    }
+  });
+  it("refuses a password with a line break before connecting", async () => {
+    vi.stubEnv("TEST_BAD_PW", "en\nreload");
+    await expect(withSwitch({ ...login, enablePasswordEnv: "TEST_BAD_PW" }, async () => 1)).rejects.toThrow(/line break/);
+    expect(received).toEqual([]);
   });
 
   it("adds switch data to the network report over MCP, and still reports when one switch fails", async () => {

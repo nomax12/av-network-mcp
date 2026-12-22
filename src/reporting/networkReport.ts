@@ -36,7 +36,8 @@ const SEVERITY = { critical: 0, warning: 1, info: 2 } as const;
 const CRITICAL_LOSS_PERCENT = 5;
 const SLOW_LAN_MS = 10;
 
-const macKey = (mac?: string): string | undefined => mac?.replace(/[^0-9a-f]/gi, "").toLowerCase() || undefined;
+/** MACs arrive as 00:04:13:.., 00-04-13-.. or 0004.13.., so compare only the digits. */
+export const macKey = (mac?: string): string | undefined => mac?.replace(/[^0-9a-f]/gi, "").toLowerCase() || undefined;
 const where = (d: ExpectedDevice): string => (d.switchName && d.port ? ` (${d.switchName} port ${d.port})` : "");
 
 /** Compares what should be on the network with what answered. */

@@ -1,8 +1,10 @@
 import type { SwitchSnapshot } from "../netgear/switchSnapshot.js";
-import type { ExpectedDevice, NetworkFinding, ObservedDevice } from "./networkReport.js";
+import { macKey, type ExpectedDevice, type NetworkFinding, type ObservedDevice } from "./networkReport.js";
 
 const FLAPS_WORTH_CHECKING = 10;
 const same = (a?: string, b?: string): boolean => a !== undefined && a.toLowerCase() === b?.toLowerCase();
+
+const sameMac = (a?: string, b?: string): boolean => macKey(a) !== undefined && macKey(a) === macKey(b);
 
 export interface SwitchAnalysis {
   findings: NetworkFinding[];
@@ -28,15 +30,24 @@ export function analyseSwitches(expected: ExpectedDevice[], snapshots: SwitchSna
     const planned = snapshotOf(d.switchName);
     if (!d.mac) {
       const onPort = planned && d.port !== undefined ? [...macsOn(planned, d.port)] : [];
-      if (onPort.length === 1 && !expected.some((e) => same(e.mac, onPort[0]))) {
+      if (onPort.length === 1 && !expected.some((e) => sameMac(e.mac, onPort[0]))) {
         discoveredMacs.push({ device: d.name, mac: onPort[0]!, switchName: planned!.switchName, port: d.port! });
       }
       continue;
     }
     // A MAC also shows up on every uplink towards the device. Its own port has the fewest neighbours.
+    // When a switch has a single device, its uplink ties with that device's port: trust the plan, then LLDP.
+    const asPlanned = (s: SwitchSnapshot, port: number): number => (s === planned && port === d.port ? 0 : 1);
+    const isUplink = (s: SwitchSnapshot, port: number): number =>
+      s.lldp.some((n) => n.port === port && snapshots.some((o) => o !== s && same(o.switchName, n.systemName))) ? 1 : 0;
     const sightings = snapshots
-      .flatMap((s) => s.macTable.filter((e) => same(e.mac, d.mac)).map((entry) => ({ s, entry, neighbours: macsOn(s, entry.port).size })))
-      .sort((a, b) => a.neighbours - b.neighbours);
+      .flatMap((s) => s.macTable.filter((e) => sameMac(e.mac, d.mac)).map((entry) => ({ s, entry, neighbours: macsOn(s, entry.port).size })))
+      .sort(
+        (a, b) =>
+          a.neighbours - b.neighbours ||
+          asPlanned(a.s, a.entry.port) - asPlanned(b.s, b.entry.port) ||
+          isUplink(a.s, a.entry.port) - isUplink(b.s, b.entry.port)
+      );
     const seen = sightings[0];
     if (!seen) continue;
     observed.push({ source: `switch ${seen.s.switchName}`, name: d.name, mac: d.mac });
